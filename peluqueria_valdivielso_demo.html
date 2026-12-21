@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Demo · Peluquería Valdivielso (WhatsApp + Google Calendar)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    @keyframes popIn {
+      0% { opacity: 0; transform: translateY(6px) scale(0.98); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes highlightPulse {
+      0% { box-shadow: 0 0 0 0 rgba(0, 168, 132, 0.55); transform: scale(1.01); }
+      50% { box-shadow: 0 0 0 6px rgba(0, 168, 132, 0.15); transform: scale(1); }
+      100% { box-shadow: 0 0 0 0 rgba(0, 168, 132, 0); transform: scale(1); }
+    }
+    @keyframes syncSpin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .msg-pop { animation: popIn 0.22s ease-out both; }
+    .event-new { animation: highlightPulse 1.1s ease-out 2; }
+    .spin-once { animation: syncSpin 0.65s ease-in-out 1; }
+    .wa-bg {
+      background-color: var(--content);
+      background-image: radial-gradient(rgba(128, 128, 128, 0.12) 1px, transparent 1px);
+      background-size: 18px 18px;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-3 sm:p-5">
+  <div class="max-w-6xl mx-auto space-y-4">
+    <!-- Top Header -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-11 h-11 rounded-xl bg-[#008069] text-[#ffffff] flex items-center justify-center font-bold text-lg shrink-0 shadow-sm">
+          V
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-semibold leading-tight truncate">
+            Peluquería Valdivielso · Demo en vivo
+          </h1>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+            Citas por WhatsApp + llamadas + en persona sincronizadas en una sola agenda
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <div id="syncBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-[#008069]/15 text-[#00a884] border border-[#008069]/30 transition-all">
+          <svg id="syncIcon" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+            <path d="M16 16h5v5"/>
+          </svg>
+          <span id="syncText">Sincronizado con Google Calendar</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Toast Notification -->
+    <div id="toastBanner" class="hidden msg-pop rounded-xl border border-[#008069]/40 bg-[var(--card)] px-4 py-2.5 text-xs flex items-center justify-between gap-3 shadow-sm">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-2 h-2 rounded-full bg-[#00a884] shrink-0"></span>
+        <span id="toastText" class="text-[var(--foreground)] font-medium"></span>
+      </div>
+      <button type="button" id="toastClose" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] shrink-0 font-medium">
+        Cerrar
+      </button>
+    </div>
+
+    <!-- Mobile Tab Switcher -->
+    <div class="md:hidden grid grid-cols-2 gap-2 bg-[var(--card)] border border-[var(--border)] p-1.5 rounded-xl">
+      <button type="button" id="tabWa" class="px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors bg-[#008069] text-[#ffffff]">
+        <span>Chat WhatsApp</span>
+        <span id="waBadge" class="hidden px-1.5 py-0.5 rounded-full text-xs bg-[#ffffff] text-[#008069] font-bold">!</span>
+      </button>
+      <button type="button" id="tabCal" class="px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors text-[var(--muted-foreground)]">
+        <span>Google Calendar</span>
+        <span id="calBadge" class="hidden px-1.5 py-0.5 rounded-full text-xs bg-[#00a884] text-[#ffffff] font-bold">0</span>
+      </button>
+    </div>
+
+    <!-- Main 2-Column Workspace -->
+    <main class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+      <!-- LEFT: WhatsApp Simulator -->
+      <section id="paneWa" class="md:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden flex flex-col shadow-sm">
+        <!-- WA Header -->
+        <div class="bg-[#075e54] text-[#ffffff] px-4 py-3 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-full bg-[#128c7e] border border-[#ffffff]/25 flex items-center justify-center font-bold text-sm shrink-0">
+              V
+            </div>
+            <div class="min-w-0">
+              <div class="text-sm font-semibold leading-tight truncate flex items-center gap-1.5">
+                Peluquería Valdivielso
+                <svg class="w-3.5 h-3.5 text-[#53bdeb] shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-label="Cuenta verificada">
+                  <path d="M12 2 9.2 4.3 5.6 4 4.5 7.4 1.7 9.7 2.8 13.1 1.7 16.5 4.5 18.8 5.6 22.2 9.2 21.9 12 24.2 14.8 21.9 18.4 22.2 19.5 18.8 22.3 16.5 21.2 13.1 22.3 9.7 19.5 7.4 18.4 4 14.8 4.3 12 2zm-1.1 14.8-3.4-3.4 1.4-1.4 2 2 4.9-4.9 1.4 1.4-6.3 6.3z"/>
+                </svg>
+              </div>
+              <div class="text-xs text-[#d9fdd3]">Cuenta de empresa · En línea</div>
+            </div>
+          </div>
+          <button type="button" id="resetChatBtn" class="px-2.5 py-1 rounded-lg bg-[#ffffff]/15 hover:bg-[#ffffff]/25 text-[#ffffff] text-xs font-medium shrink-0 transition-colors">
+            Reiniciar
+          </button>
+        </div>
+
+        <!-- WA Role Label -->
+        <div class="px-3.5 py-1.5 bg-[var(--content)] border-b border-[var(--border)] flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span>Vista del cliente</span>
+          <span class="font-medium text-[#00a884]">Asistente automático 24h</span>
+        </div>
+
+        <!-- Chat Area -->
+        <div id="chatMessages" class="wa-bg p-3 sm:p-4 space-y-2.5 overflow-y-auto" style="min-height: 430px; max-height: 510px;"></div>
+
+        <!-- Interactive Input Footer -->
+        <div id="chatFooter" class="p-3 border-t border-[var(--border)] bg-[var(--card)] space-y-2"></div>
+      </section>
+
+      <!-- RIGHT: Google Calendar Panel -->
+      <section id="paneCal" class="hidden md:flex md:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden flex-col shadow-sm">
+        <!-- Calendar Header -->
+        <div class="px-4 py-3 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <!-- Google Calendar-style SVG Icon -->
+            <div class="w-9 h-9 rounded-lg border border-[var(--border)] bg-[var(--content)] flex flex-col overflow-hidden shrink-0">
+              <div class="h-2.5 bg-[#1a73e8]"></div>
+              <div class="flex-1 flex items-center justify-center text-xs font-bold text-[#1a73e8]">31</div>
+            </div>
+            <div class="min-w-0">
+              <h2 class="text-sm font-semibold leading-tight truncate">Agenda · Peluquería Valdivielso</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">Vista del peluquero (fuente única de verdad)</p>
+            </div>
+          </div>
+
+          <!-- Legend -->
+          <div class="flex flex-wrap items-center gap-3 text-xs shrink-0">
+            <span class="inline-flex items-center gap-1.5 text-[var(--muted-foreground)]">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#00a884]"></span>
+              WhatsApp automático
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-[var(--muted-foreground)]">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#1a73e8]"></span>
+              Llamada / En persona
+            </span>
+          </div>
+        </div>
+
+        <!-- Day Selector + Stats -->
+        <div class="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3 bg-[var(--content)]">
+          <div id="dayTabs" class="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap"></div>
+          <div id="dayStats" class="flex items-center gap-2 text-xs"></div>
+        </div>
+
+        <!-- Quick Manual Add Bar -->
+        <div class="px-4 py-3 border-b border-[var(--border)] space-y-2.5 bg-[var(--card)]">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-[var(--foreground)]">
+              Apuntar llamada o cliente en persona
+            </span>
+            <button type="button" id="voiceSimBtn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#1a73e8]/12 text-[#1a73e8] border border-[#1a73e8]/30 hover:bg-[#1a73e8]/20 transition-colors">
+              <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" x2="12" y1="19" y2="22"/>
+              </svg>
+              <span>Simular audio: «Apunta a Luis a las 12:00 corte»</span>
+            </button>
+          </div>
+
+          <form id="manualForm" class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <select id="manualSlot" aria-label="Hora libre" class="sm:col-span-3 px-2.5 py-2 rounded-lg text-xs bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[#1a73e8]/40"></select>
+            <input id="manualName" type="text" placeholder="Nombre del cliente" class="sm:col-span-3 px-2.5 py-2 rounded-lg text-xs bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--placeholder)] focus:outline-none focus:ring-2 focus:ring-[#1a73e8]/40" />
+            <select id="manualService" aria-label="Servicio" class="sm:col-span-3 px-2.5 py-2 rounded-lg text-xs bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[#1a73e8]/40"></select>
+            <button type="submit" id="manualSubmit" class="sm:col-span-3 px-3 py-2 rounded-lg text-xs font-semibold bg-[#1a73e8] hover:bg-[#1557b0] text-[#ffffff] transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+              Bloquear hueco
+            </button>
+          </form>
+        </div>
+
+        <!-- Schedule List -->
+        <div class="p-4 flex-1">
+          <div id="scheduleList" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Quick Tip -->
+    <footer class="bg-[var(--card)] border border-[var(--border)] rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+      <div>
+        <strong class="text-[var(--foreground)]">Cómo probarlo en 10 segundos:</strong>
+        1) Reserva en el chat de WhatsApp → aparece al instante en Google Calendar.
+        2) Añade una llamada o pulsa «Simular audio» → ese hueco desaparece de WhatsApp.
+        3) Cancela cualquier cita → la hora vuelve a quedar libre.
+      </div>
+      <span class="shrink-0 font-medium text-[#00a884]">Cero dobles reservas</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const DAYS = ['Martes', 'Miércoles', 'Jueves'];
+      const SLOTS = [
+        '09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '12:30', '13:00',
+        '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00'
+      ];
+      const SERVICES = [
+        { id: 'corte', name: 'Corte de pelo', duration: '30 min', price: '14€' },
+        { id: 'barba', name: 'Arreglo de barba', duration: '20 min', price: '9€' },
+        { id: 'combo', name: 'Corte + Barba', duration: '45 min', price: '20€' },
+        { id: 'color', name: 'Color / Matiz', duration: '45 min', price: '22€' }
+      ];
+      const NAME_PRESETS = ['Carlos', 'Javier', 'David'];
+
+      let nextId = 100;
+      let appointments = [
+        { id: 1, day: 'Martes', time: '09:30', client: 'Antonio G.', service: 'Corte de pelo', source: 'manual', via: 'Llamada' },
+        { id: 2, day: 'Martes', time: '10:30', client: 'Sergio M.', service: 'Corte + Barba', source: 'whatsapp', via: 'WhatsApp' },
+        { id: 3, day: 'Martes', time: '11:30', client: 'Raúl P.', service: 'Corte de pelo', source: 'manual', via: 'En persona' },
+        { id: 4, day: 'Martes', time: '16:30', client: 'Diego R.', service: 'Arreglo de barba', source: 'whatsapp', via: 'WhatsApp' },
+        { id: 5, day: 'Martes', time: '18:00', client: 'Mario L.', service: 'Corte + Barba', source: 'whatsapp', via: 'WhatsApp' },
+
+        { id: 6, day: 'Miércoles', time: '10:00', client: 'Fernando C.', service: 'Corte de pelo', source: 'manual', via: 'Llamada' },
+        { id: 7, day: 'Miércoles', time: '11:00', client: 'Pablo S.', service: 'Color / Matiz', source: 'whatsapp', via: 'WhatsApp' },
+        { id: 8, day: 'Miércoles', time: '12:30', client: 'Jesús V.', service: 'Corte de pelo', source: 'manual', via: 'En persona' },
+        { id: 9, day: 'Miércoles', time: '17:00', client: 'Álvaro T.', service: 'Corte + Barba', source: 'whatsapp', via: 'WhatsApp' },
+
+        { id: 10, day: 'Jueves', time: '09:30', client: 'Roberto D.', service: 'Corte de pelo', source: 'manual', via: 'Llamada' },
+        { id: 11, day: 'Jueves', time: '11:30', client: 'Iván F.', service: 'Arreglo de barba', source: 'whatsapp', via: 'WhatsApp' },
+        { id: 12, day: 'Jueves', time: '16:00', client: 'Héctor N.', service: 'Corte de pelo', source: 'whatsapp', via: 'WhatsApp' },
+        { id: 13, day: 'Jueves', time: '18:30', client: 'Óscar B.', service: 'Corte + Barba', source: 'manual', via: 'En persona' }
+      ];
+
+      let selectedDay = 'Martes';
+      let lastAddedId = null;
+      let mobileTab = 'wa';
+      let unreadCalCount = 0;
+      let unreadWaNotice = false;
+      let toastTimer = null;
+
+      // WhatsApp Bot State
+      let chatState = createInitialChatState();
+
+      function createInitialChatState() {
+        return {
+          step: 'service', // service -> day -> time -> name -> done
+          service: null,
+          day: null,
+          time: null,
+          client: '',
+          history: [
+            {
+              from: 'bot',
+              time: nowHHMM(),
+              text: '¡Hola! Soy el asistente de Peluquería Valdivielso. Te ayudo a coger cita en 20 segundos. ¿Qué servicio quieres hacerte?'
+            }
+          ]
+        };
+      }
+
+      function nowHHMM() {
+        const d = new Date();
+        return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function getAppointmentsForDay(day) {
+        return appointments
+          .filter(function (a) { return a.day === day; })
+          .sort(function (a, b) { return SLOTS.indexOf(a.time) - SLOTS.indexOf(b.time); });
+      }
+
+      function getBookedSet(day) {
+        return new Set(appointments.filter(function (a) { return a.day === day; }).map(function (a) { return a.time; }));
+      }
+
+      function getFreeSlots(day) {
+        const booked = getBookedSet(day);
+        return SLOTS.filter(function (slot) { return !booked.has(slot); });
+      }
+
+      function pulseSync(message) {
+        const icon = document.getElementById('syncIcon');
+        const text = document.getElementById('syncText');
+        icon.classList.remove('spin-once');
+        void icon.offsetWidth;
+        icon.classList.add('spin-once');
+        text.textContent = message || 'Sincronizado ahora mismo';
+        clearTimeout(pulseSync._t);
+        pulseSync._t = setTimeout(function () {
+          text.textContent = 'Sincronizado con Google Calendar';
+        }, 2200);
+      }
+
+      function showToast(msg) {
+        const banner = document.getElementById('toastBanner');
+        const text = document.getElementById('toastText');
+        text.textContent = msg;
+        banner.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          banner.classList.add('hidden');
+        }, 4500);
+      }
+
+      function updateMobileTabs() {
+        const paneWa = document.getElementById('paneWa');
+        const paneCal = document.getElementById('paneCal');
+        const tabWa = document.getElementById('tabWa');
+        const tabCal = document.getElementById('tabCal');
+        const calBadge = document.getElementById('calBadge');
+        const waBadge = document.getElementById('waBadge');
+
+        if (window.innerWidth < 768) {
+          if (mobileTab === 'wa') {
+            paneWa.classList.remove('hidden');
+            paneWa.classList.add('flex');
+            paneCal.classList.add('hidden');
+            paneCal.classList.remove('flex');
+            tabWa.className = 'px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors bg-[#008069] text-[#ffffff]';
+            tabCal.className = 'px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors text-[var(--muted-foreground)]';
+            unreadWaNotice = false;
+          } else {
+            paneCal.classList.remove('hidden');
+            paneCal.classList.add('flex');
+            paneWa.classList.add('hidden');
+            paneWa.classList.remove('flex');
+            tabCal.className = 'px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors bg-[#1a73e8] text-[#ffffff]';
+            tabWa.className = 'px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors text-[var(--muted-foreground)]';
+            unreadCalCount = 0;
+          }
+        } else {
+          paneWa.classList.remove('hidden');
+          paneWa.classList.add('flex');
+          paneCal.classList.remove('hidden');
+          paneCal.classList.add('flex');
+        }
+
+        if (unreadCalCount > 0 && mobileTab !== 'cal') {
+          calBadge.textContent = String(unreadCalCount);
+          calBadge.classList.remove('hidden');
+        } else {
+          calBadge.classList.add('hidden');
+        }
+
+        if (unreadWaNotice && mobileTab !== 'wa') {
+          waBadge.classList.remove('hidden');
+        } else {
+          waBadge.classList.add('hidden');
+        }
+      }
+
+      // --- Render Chat ---
+      function renderChat() {
+        const container = document.getElementById('chatMessages');
+        const footer = document.getElementById('chatFooter');
+
+        const msgsHtml = chatState.history.map(function (m) {
+          if (m.from === 'system') {
+            return (
+              '<div class="msg-pop flex justify-center">' +
+                '<span class="px-3 py-1 rounded-full text-xs bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] shadow-sm text-center">' +
+                  escapeHtml(m.text) +
+                '</span>' +
+              '</div>'
+            );
+          }
+          const isUser = m.from === 'user';
+          const bubbleCls = isUser
+            ? 'bg-[#d9fdd3] text-[#111b21] rounded-2xl rounded-tr-sm ml-10'
+            : 'bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded-2xl rounded-tl-sm mr-8';
+          const alignCls = isUser ? 'justify-end' : 'justify-start';
+          const timeCls = isUser ? 'text-[#4a6355]' : 'text-[var(--muted-foreground)]';
+          const checks = isUser
+            ? ' <span class="text-[#027eb5] font-bold">✓✓</span>'
+            : '';
+          return (
+            '<div class="msg-pop flex ' + alignCls + '">' +
+              '<div class="max-w-[88%] px-3 py-2 shadow-sm text-xs leading-relaxed ' + bubbleCls + '">' +
+                '<div class="whitespace-pre-line">' + escapeHtml(m.text) + '</div>' +
+                '<div class="text-right mt-1 text-xs ' + timeCls + '">' + escapeHtml(m.time) + checks + '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        // Live interactive controls inside chat area when choosing
+        let interactiveHtml = '';
+        if (chatState.step === 'service') {
+          interactiveHtml =
+            '<div class="msg-pop grid grid-cols-1 gap-1.5 mr-6 pt-1">' +
+              SERVICES.map(function (s) {
+                return (
+                  '<button type="button" data-service="' + escapeHtml(s.id) + '" class="w-full text-left px-3 py-2 rounded-xl border border-[#008069]/35 bg-[var(--card)] hover:bg-[#008069]/10 transition-colors flex items-center justify-between gap-2 text-xs">' +
+                    '<span class="font-semibold text-[#00a884]">' + escapeHtml(s.name) + '</span>' +
+                    '<span class="text-[var(--muted-foreground)]">' + escapeHtml(s.duration) + ' · ' + escapeHtml(s.price) + '</span>' +
+                  '</button>'
+                );
+              }).join('') +
+            '</div>';
+        } else if (chatState.step === 'day') {
+          interactiveHtml =
+            '<div class="msg-pop flex flex-wrap gap-1.5 mr-6 pt-1">' +
+              DAYS.map(function (d) {
+                const freeCount = getFreeSlots(d).length;
+                return (
+                  '<button type="button" data-day="' + escapeHtml(d) + '" class="px-3 py-2 rounded-xl border border-[#008069]/35 bg-[var(--card)] hover:bg-[#008069]/10 transition-colors text-xs flex items-center gap-1.5">' +
+                    '<span class="font-semibold text-[#00a884]">' + escapeHtml(d) + '</span>' +
+                    '<span class="text-[var(--muted-foreground)]">(' + freeCount + ' libres)</span>' +
+                  '</button>'
+                );
+              }).join('') +
+            '</div>';
+        } else if (chatState.step === 'time') {
+          const freeSlots = getFreeSlots(chatState.day);
+          const busyCount = SLOTS.length - freeSlots.length;
+          if (freeSlots.length === 0) {
+            interactiveHtml =
+              '<div class="msg-pop rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-xs space-y-2 mr-4">' +
+                '<div class="text-[var(--foreground)] font-medium">No quedan huecos libres el ' + escapeHtml(chatState.day) + '.</div>' +
+                '<button type="button" id="pickOtherDayBtn" class="px-3 py-1.5 rounded-lg bg-[#008069] text-[#ffffff] font-medium">Elegir otro día</button>' +
+              '</div>';
+          } else {
+            interactiveHtml =
+              '<div class="msg-pop rounded-xl border border-[#008069]/25 bg-[var(--card)] p-2.5 mr-3 space-y-2">' +
+                '<div class="flex items-center justify-between gap-2 text-xs">' +
+                  '<span class="font-medium text-[var(--foreground)]">Huecos en tiempo real · ' + escapeHtml(chatState.day) + '</span>' +
+                  '<span class="text-[#00a884] font-semibold">' + freeSlots.length + ' libres / ' + busyCount + ' ocupados</span>' +
+                '</div>' +
+                '<div class="grid grid-cols-3 gap-1.5">' +
+                  freeSlots.map(function (slot) {
+                    return (
+                      '<button type="button" data-slot="' + escapeHtml(slot) + '" class="px-2 py-1.5 rounded-lg border border-[#008069]/35 hover:bg-[#008069] hover:text-[#ffffff] text-[#00a884] font-semibold text-xs transition-colors">' +
+                        escapeHtml(slot) +
+                      '</button>'
+                    );
+                  }).join('') +
+                '</div>' +
+              '</div>';
+          }
+        } else if (chatState.step === 'name') {
+          interactiveHtml =
+            '<div class="msg-pop flex flex-wrap gap-1.5 mr-6 pt-1">' +
+              NAME_PRESETS.map(function (nm) {
+                return (
+                  '<button type="button" data-name="' + escapeHtml(nm) + '" class="px-3 py-1.5 rounded-full border border-[#008069]/35 bg-[var(--card)] hover:bg-[#008069]/10 text-[#00a884] font-semibold text-xs transition-colors">' +
+                    escapeHtml(nm) +
+                  '</button>'
+                );
+              }).join('') +
+            '</div>';
+        } else if (chatState.step === 'done') {
+          interactiveHtml =
+            '<div class="msg-pop flex flex-wrap gap-2 pt-1">' +
+              '<button type="button" id="anotherBookingBtn" class="px-3.5 py-2 rounded-xl bg-[#008069] hover:bg-[#016a57] text-[#ffffff] text-xs font-semibold transition-colors">' +
+                'Hacer otra reserva' +
+              '</button>' +
+              '<button type="button" id="viewInCalBtn" class="md:hidden px-3.5 py-2 rounded-xl border border-[#1a73e8]/40 bg-[var(--card)] text-[#1a73e8] text-xs font-semibold">' +
+                'Ver en Google Calendar' +
+              '</button>' +
+            '</div>';
+        }
+
+        container.innerHTML = msgsHtml + interactiveHtml;
+        container.scrollTop = container.scrollHeight;
+
+        // Bind dynamic buttons
+        container.querySelectorAll('[data-service]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const svc = SERVICES.find(function (s) { return s.id === btn.dataset.service; });
+            if (!svc) return;
+            chatState.service = svc;
+            chatState.history.push({ from: 'user', time: nowHHMM(), text: svc.name + ' (' + svc.price + ')' });
+            chatState.history.push({ from: 'bot', time: nowHHMM(), text: 'Perfecto 👍 ¿Qué día te viene mejor para ' + svc.name.toLowerCase() + '?' });
+            chatState.step = 'day';
+            renderChat();
+          });
+        });
+
+        container.querySelectorAll('[data-day]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const day = btn.dataset.day;
+            chatState.day = day;
+            selectedDay = day;
+            chatState.history.push({ from: 'user', time: nowHHMM(), text: day });
+            chatState.history.push({
+              from: 'bot',
+              time: nowHHMM(),
+              text: 'Consulto mi Google Calendar del ' + day + '… Solo te enseño los huecos que están libres ahora mismo:'
+            });
+            chatState.step = 'time';
+            renderAll();
+          });
+        });
+
+        container.querySelectorAll('[data-slot]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const slot = btn.dataset.slot;
+            if (getBookedSet(chatState.day).has(slot)) {
+              showToast('Esa hora se acaba de ocupar. Elige otra libre.');
+              renderChat();
+              return;
+            }
+            chatState.time = slot;
+            chatState.history.push({ from: 'user', time: nowHHMM(), text: slot });
+            chatState.history.push({ from: 'bot', time: nowHHMM(), text: 'Genial, te guardo las ' + slot + ' el ' + chatState.day + '. ¿A qué nombre te apunto?' });
+            chatState.step = 'name';
+            renderChat();
+          });
+        });
+
+        container.querySelectorAll('[data-name]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            confirmWhatsAppBooking(btn.dataset.name);
+          });
+        });
+
+        const pickOtherDayBtn = document.getElementById('pickOtherDayBtn');
+        if (pickOtherDayBtn) {
+          pickOtherDayBtn.addEventListener('click', function () {
+            chatState.step = 'day';
+            renderChat();
+          });
+        }
+
+        const anotherBookingBtn = document.getElementById('anotherBookingBtn');
+        if (anotherBookingBtn) {
+          anotherBookingBtn.addEventListener('click', resetChat);
+        }
+
+        const viewInCalBtn = document.getElementById('viewInCalBtn');
+        if (viewInCalBtn) {
+          viewInCalBtn.addEventListener('click', function () {
+            mobileTab = 'cal';
+            updateMobileTabs();
+          });
+        }
+
+        // Footer Input
+        if (chatState.step === 'name') {
+          footer.innerHTML =
+            '<form id="nameForm" class="flex items-center gap-2">' +
+              '<input id="clientNameInput" type="text" placeholder="Escribe tu nombre (o el del peluquero)..." class="flex-1 px-3 py-2 rounded-full text-xs bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--placeholder)] focus:outline-none focus:ring-2 focus:ring-[#00a884]/40" />' +
+              '<button type="submit" class="px-4 py-2 rounded-full bg-[#008069] hover:bg-[#016a57] text-[#ffffff] text-xs font-semibold shrink-0 transition-colors">Enviar</button>' +
+            '</form>';
+          const form = document.getElementById('nameForm');
+          const input = document.getElementById('clientNameInput');
+          input.focus();
+          form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            const val = input.value.trim();
+            if (!val) return;
+            confirmWhatsAppBooking(val);
+          });
+        } else {
+          footer.innerHTML =
+            '<div class="text-xs text-[var(--muted-foreground)] flex items-center justify-between gap-2">' +
+              '<span>Pulsa una opción en el chat para simular la reserva</span>' +
+              '<span class="font-medium text-[#00a884] shrink-0">Sin apps extra</span>' +
+            '</div>';
+        }
+      }
+
+      function confirmWhatsAppBooking(rawName) {
+        const name = rawName.trim();
+        if (!name) return;
+        if (getBookedSet(chatState.day).has(chatState.time)) {
+          chatState.history.push({
+            from: 'bot',
+            time: nowHHMM(),
+            text: '¡Vaya! Justo acaban de coger las ' + chatState.time + ' por teléfono. Elige otra hora libre por favor:'
+          });
+          chatState.step = 'time';
+          renderChat();
+          return;
+        }
+
+        const newAppt = {
+          id: ++nextId,
+          day: chatState.day,
+          time: chatState.time,
+          client: name,
+          service: chatState.service.name,
+          source: 'whatsapp',
+          via: 'WhatsApp'
+        };
+        appointments.push(newAppt);
+        lastAddedId = newAppt.id;
+        selectedDay = newAppt.day;
+        if (mobileTab !== 'cal') unreadCalCount++;
+
+        chatState.client = name;
+        chatState.history.push({ from: 'user', time: nowHHMM(), text: name });
+        chatState.history.push({
+          from: 'bot',
+          time: nowHHMM(),
+          text:
+            '✅ ¡Cita confirmada en Peluquería Valdivielso!\n' +
+            '• Servicio: ' + chatState.service.name + ' (' + chatState.service.price + ')\n' +
+            '• Día: ' + chatState.day + '\n' +
+            '• Hora: ' + chatState.time + '\n' +
+            '• Nombre: ' + name + '\n\n' +
+            'Te enviaré un recordatorio automático por WhatsApp 2 horas antes.'
+        });
+        chatState.step = 'done';
+
+        pulseSync('Nueva cita de WhatsApp añadida');
+        showToast('Cita de ' + name + ' (' + newAppt.day + ' ' + newAppt.time + ') añadida automáticamente a Google Calendar.');
+        renderAll();
+      }
+
+      function resetChat() {
+        chatState = createInitialChatState();
+        renderChat();
+      }
+
+      // --- Render Calendar ---
+      function renderCalendar() {
+        const dayTabs = document.getElementById('dayTabs');
+        const dayStats = document.getElementById('dayStats');
+        const manualSlot = document.getElementById('manualSlot');
+        const manualSubmit = document.getElementById('manualSubmit');
+        const scheduleList = document.getElementById('scheduleList');
+
+        dayTabs.innerHTML = DAYS.map(function (d) {
+          const active = d === selectedDay;
+          const count = getAppointmentsForDay(d).length;
+          return (
+            '<button type="button" data-cal-day="' + escapeHtml(d) + '" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ' +
+              (active
+                ? 'bg-[#1a73e8] text-[#ffffff]'
+                : 'bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--card)]/80') + '">' +
+              '<span>' + escapeHtml(d) + '</span>' +
+              '<span class="px-1.5 py-0.5 rounded-full text-xs ' + (active ? 'bg-[#ffffff]/25 text-[#ffffff]' : 'bg-[var(--content)] text-[var(--muted-foreground)]') + '">' + count + '</span>' +
+            '</button>'
+          );
+        }).join('');
+
+        dayTabs.querySelectorAll('[data-cal-day]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            selectedDay = btn.dataset.calDay;
+            renderCalendar();
+          });
+        });
+
+        const bookedCount = getAppointmentsForDay(selectedDay).length;
+        const freeSlots = getFreeSlots(selectedDay);
+        dayStats.innerHTML =
+          '<span class="px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] font-medium">' + bookedCount + ' citas</span>' +
+          '<span class="px-2.5 py-1 rounded-full bg-[#008069]/15 text-[#00a884] font-semibold">' + freeSlots.length + ' libres</span>';
+
+        if (freeSlots.length === 0) {
+          manualSlot.innerHTML = '<option value="">Sin huecos</option>';
+          manualSlot.disabled = true;
+          manualSubmit.disabled = true;
+        } else {
+          manualSlot.disabled = false;
+          manualSubmit.disabled = false;
+          manualSlot.innerHTML = freeSlots.map(function (s) {
+            return '<option value="' + escapeHtml(s) + '">' + escapeHtml(s) + ' (libre)</option>';
+          }).join('');
+        }
+
+        const bookedMap = {};
+        getAppointmentsForDay(selectedDay).forEach(function (a) { bookedMap[a.time] = a; });
+
+        scheduleList.innerHTML = SLOTS.map(function (slot) {
+          const appt = bookedMap[slot];
+          if (!appt) {
+            return (
+              '<div class="rounded-xl border border-dashed border-[var(--border)] px-3 py-2.5 flex items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">' +
+                '<div class="flex items-center gap-2.5">' +
+                  '<span class="font-mono font-semibold text-[var(--foreground)] tabular-nums">' + escapeHtml(slot) + '</span>' +
+                  '<span>Disponible en WhatsApp</span>' +
+                '</div>' +
+                '<span class="w-2 h-2 rounded-full bg-[#00a884]/45"></span>' +
+              '</div>'
+            );
+          }
+
+          const isWa = appt.source === 'whatsapp';
+          const isNew = appt.id === lastAddedId;
+          const borderCls = isWa
+            ? 'border-[#00a884]/50 bg-[#008069]/10'
+            : 'border-[#1a73e8]/50 bg-[#1a73e8]/10';
+          const badgeCls = isWa
+            ? 'bg-[#008069] text-[#ffffff]'
+            : 'bg-[#1a73e8] text-[#ffffff]';
+          const badgeLabel = isWa ? 'WhatsApp' : appt.via;
+
+          return (
+            '<div class="rounded-xl border px-3 py-2.5 flex items-start justify-between gap-2 text-xs ' + borderCls + (isNew ? ' event-new' : '') + '">' +
+              '<div class="min-w-0 space-y-1">' +
+                '<div class="flex items-center gap-2 flex-wrap">' +
+                  '<span class="font-mono font-bold text-[var(--foreground)] tabular-nums">' + escapeHtml(slot) + '</span>' +
+                  '<span class="px-2 py-0.5 rounded-full text-xs font-semibold ' + badgeCls + '">' + escapeHtml(badgeLabel) + '</span>' +
+                '</div>' +
+                '<div class="font-semibold text-[var(--foreground)] truncate">' + escapeHtml(appt.client) + '</div>' +
+                '<div class="text-[var(--muted-foreground)] truncate">' + escapeHtml(appt.service) + '</div>' +
+              '</div>' +
+              '<button type="button" data-cancel-id="' + appt.id + '" class="px-2 py-1 rounded-lg text-xs font-medium text-[var(--error)] hover:bg-[var(--error)]/12 shrink-0 transition-colors" title="Cancelar cita y liberar hueco">' +
+                'Cancelar' +
+              '</button>' +
+            '</div>'
+          );
+        }).join('');
+
+        scheduleList.querySelectorAll('[data-cancel-id]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const id = Number(btn.dataset.cancelId);
+            const target = appointments.find(function (a) { return a.id === id; });
+            if (!target) return;
+            appointments = appointments.filter(function (a) { return a.id !== id; });
+            if (lastAddedId === id) lastAddedId = null;
+
+            if (chatState.step === 'time' && chatState.day === target.day) {
+              chatState.history.push({
+                from: 'system',
+                time: nowHHMM(),
+                text: 'Se acaba de liberar las ' + target.time + ' del ' + target.day
+              });
+              if (mobileTab !== 'wa') unreadWaNotice = true;
+            }
+
+            pulseSync('Hueco liberado en WhatsApp');
+            showToast('Cita cancelada: las ' + target.time + ' del ' + target.day + ' vuelven a estar libres en WhatsApp.');
+            renderAll();
+          });
+        });
+      }
+
+      function addManualAppointment(day, time, client, service, via) {
+        if (getBookedSet(day).has(time)) {
+          showToast('Esa hora ya está ocupada.');
+          return;
+        }
+        const newAppt = {
+          id: ++nextId,
+          day: day,
+          time: time,
+          client: client,
+          service: service,
+          source: 'manual',
+          via: via || 'Llamada / Persona'
+        };
+        appointments.push(newAppt);
+        lastAddedId = newAppt.id;
+        selectedDay = day;
+
+        if (chatState.step === 'time' && chatState.day === day) {
+          chatState.history.push({
+            from: 'system',
+            time: nowHHMM(),
+            text: 'Bloqueo en vivo: las ' + time + ' se acaban de ocupar (' + via + ')'
+          });
+          if (mobileTab !== 'wa') unreadWaNotice = true;
+        }
+
+        pulseSync('Hueco bloqueado en WhatsApp');
+        showToast(via + ': ' + client + ' apuntado el ' + day + ' a las ' + time + '. Ese hueco ya no sale en WhatsApp.');
+        renderAll();
+      }
+
+      function renderAll() {
+        renderCalendar();
+        renderChat();
+        updateMobileTabs();
+      }
+
+      // Initialize service dropdown for manual add
+      const manualService = document.getElementById('manualService');
+      manualService.innerHTML = SERVICES.map(function (s) {
+        return '<option value="' + escapeHtml(s.name) + '">' + escapeHtml(s.name) + '</option>';
+      }).join('');
+
+      // Bind static events
+      document.getElementById('resetChatBtn').addEventListener('click', resetChat);
+      document.getElementById('toastClose').addEventListener('click', function () {
+        document.getElementById('toastBanner').classList.add('hidden');
+      });
+
+      document.getElementById('tabWa').addEventListener('click', function () {
+        mobileTab = 'wa';
+        updateMobileTabs();
+      });
+      document.getElementById('tabCal').addEventListener('click', function () {
+        mobileTab = 'cal';
+        updateMobileTabs();
+      });
+
+      document.getElementById('manualForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const slot = document.getElementById('manualSlot').value;
+        const nameInput = document.getElementById('manualName');
+        const name = nameInput.value.trim() || 'Cliente (llamada)';
+        const service = document.getElementById('manualService').value;
+        if (!slot) return;
+        addManualAppointment(selectedDay, slot, name, service, 'Llamada / Persona');
+        nameInput.value = '';
+      });
+
+      document.getElementById('voiceSimBtn').addEventListener('click', function () {
+        const freeSlots = getFreeSlots(selectedDay);
+        if (freeSlots.length === 0) {
+          showToast('No quedan huecos libres el ' + selectedDay + '. Prueba en otro día.');
+          return;
+        }
+        const preferredSlot = freeSlots.indexOf('12:00') !== -1 ? '12:00' : freeSlots[0];
+        addManualAppointment(selectedDay, preferredSlot, 'Luis', 'Corte de pelo', 'Nota de voz');
+        showToast('Así de fácil: el peluquero manda un audio corto a su WhatsApp privado y el bot bloquea las ' + preferredSlot + ' del ' + selectedDay + ' en Google Calendar.');
+      });
+
+      window.addEventListener('resize', updateMobileTabs);
+
+      // Initial render
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
